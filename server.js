@@ -89,7 +89,9 @@ if (ADMIN_PASSWORD) {
     try {
         const { initializeApp, cert } = require('firebase-admin/app');
         const { getMessaging } = require('firebase-admin/messaging');
-        const serviceAccount = require(path.resolve(FCM_SERVICE_ACCOUNT_PATH));
+        const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON
+        ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT_JSON)
+        : require(path.resolve(FCM_SERVICE_ACCOUNT_PATH));
         const fbApp = initializeApp({ credential: cert(serviceAccount) });
         fcmMessaging = getMessaging(fbApp);
         console.log('Firebase Admin ready: push control (/admin) enabled.');
