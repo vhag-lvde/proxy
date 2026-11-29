@@ -1,13 +1,15 @@
 {
   "name": "proxy-relay-server",
   "version": "1.0.0",
-  "description": "Mobile Proxy Relay Server for Koyeb",
+  "private": true,
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "ws": "^8.16.0"
+    "ws": "^8.18.0",
+    "better-sqlite3": "^11.3.0",
+    "nodemailer": "^6.9.15",
+    "firebase-admin": "^13.0.0"
   }
 }
