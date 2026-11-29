@@ -1,0 +1,4 @@
+node_modules/
+rewards.db
+firebase-service-account.json
+.env

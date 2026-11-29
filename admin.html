@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proxy Admin</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; max-width: 880px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 20px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 16px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid #8884; font-size: 13px; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
+  .on { background: #22c55e; } .off { background: #9ca3af; }
+  button { padding: 5px 12px; margin-right: 6px; border-radius: 6px; border: 1px solid #8884; cursor: pointer; background: transparent; }
+  button:hover { background: #8882; }
+  button:disabled { opacity: 0.4; cursor: default; }
+  #loginBox { display: flex; gap: 8px; margin-top: 16px; }
+  input { padding: 6px 10px; border-radius: 6px; border: 1px solid #8884; flex: 1; }
+  #msg { font-size: 13px; margin-top: 10px; color: #ef4444; min-height: 18px; }
+  .bar { width: 70px; height: 7px; border-radius: 4px; background: #8882; overflow: hidden; display: inline-block; vertical-align: middle; margin-left: 6px; }
+  .fill { height: 100%; background: #3b82f6; }
+  .tabs { display: flex; gap: 8px; margin-top: 20px; }
+  .tab-btn { padding: 8px 16px; border-radius: 8px; border: 1px solid #8884; background: transparent; cursor: pointer; }
+  .tab-btn.active { background: #3b82f6; color: white; border-color: #3b82f6; }
+  .ready { color: #22c55e; font-weight: 600; }
+  .claimed { color: #9ca3af; }
+</style>
+</head>
+<body>
+  <h1>Proxy Admin</h1>
+
+  <div id="loginBox">
+    <input id="pw" type="password" placeholder="Admin password" />
+    <button onclick="login()">Login</button>
+  </div>
+  <div id="msg"></div>
+
+  <div id="app" style="display:none">
+    <div class="tabs">
+      <button class="tab-btn active" id="tabDevicesBtn" onclick="showTab('devices')">Devices (Proxy Control)</button>
+      <button class="tab-btn" id="tabUsersBtn" onclick="showTab('users')">Users (Reward Tracking)</button>
+    </div>
+
+    <!-- Devices tab: Start/Stop proxy via push -->
+    <table id="tableDevices">
+      <thead><tr><th>Device</th><th>Status</th><th>Usage</th><th>Action</th></tr></thead>
+      <tbody id="rowsDevices"></tbody>
+    </table>
+
+    <!-- Users tab: har registered user ka poora record -->
+    <table id="tableUsers" style="display:none">
+      <thead>
+        <tr>
+          <th>Email</th><th>Device ID</th><th>Registered</th><th>Days</th>
+          <th>App Installed?</th><th>UPI ID</th><th>Reward</th><th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="rowsUsers"></tbody>
+    </table>
+  </div>
+
+<script>
+let adminPassword = sessionStorage.getItem('adminPassword') || '';
+let currentTab = 'devices';
+
+async function api(path, opts = {}) {
+  const res = await fetch(path, {
+    ...opts,
+    headers: { ...(opts.headers || {}), 'X-Admin-Password': adminPassword },
+  });
+  if (!res.ok) throw new Error(await res.text() || res.status);
+  const ct = res.headers.get('content-type') || '';
+  return ct.includes('application/json') ? res.json() : res.text();
+}
+
+async function login() {
+  adminPassword = document.getElementById('pw').value.trim();
+  document.getElementById('msg').textContent = '';
+  try {
+    await loadDevices();
+    sessionStorage.setItem('adminPassword', adminPassword);
+    document.getElementById('loginBox').style.display = 'none';
+    document.getElementById('app').style.display = 'block';
+    setInterval(() => { if (currentTab === 'devices') loadDevices(); else loadUsers(); }, 10000);
+  } catch (e) {
+    document.getElementById('msg').textContent = 'Galat password ya server se connect nahi hua.';
+  }
+}
+
+function showTab(tab) {
+  currentTab = tab;
+  document.getElementById('tabDevicesBtn').classList.toggle('active', tab === 'devices');
+  document.getElementById('tabUsersBtn').classList.toggle('active', tab === 'users');
+  document.getElementById('tableDevices').style.display = tab === 'devices' ? 'table' : 'none';
+  document.getElementById('tableUsers').style.display = tab === 'users' ? 'table' : 'none';
+  if (tab === 'devices') loadDevices(); else loadUsers();
+}
+
+/* ---- Devices tab: Start/Stop push control ---- */
+
+async function loadDevices() {
+  const devices = await api('/api/devices');
+  const rows = document.getElementById('rowsDevices');
+  rows.innerHTML = '';
+  if (!devices.length) {
+    rows.innerHTML = '<tr><td colspan="4">Koi device nahi mila. Pehle app se connect karo.</td></tr>';
+    return;
+  }
+  for (const d of devices) {
+    const pct = Math.min(100, Math.round((d.usageMB / d.quotaMB) * 100));
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${d.deviceId}</td>
+      <td><span class="dot ${d.online ? 'on' : 'off'}"></span>${d.online ? 'Online' : 'Offline'}</td>
+      <td>${d.usageMB} / ${d.quotaMB} MB<span class="bar"><span class="fill" style="width:${pct}%"></span></span></td>
+      <td>
+        <button ${d.pushRegistered ? '' : 'disabled title="Push token register nahi hua"'} onclick="control('${d.deviceId}','start')">Start</button>
+        <button ${d.pushRegistered ? '' : 'disabled'} onclick="control('${d.deviceId}','stop')">Stop</button>
+      </td>`;
+    rows.appendChild(tr);
+  }
+}
+
+async function control(deviceId, action) {
+  try {
+    await api('/api/control', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deviceId, action }),
+    });
+  } catch (e) {
+    alert('Fail: ' + e.message);
+  }
+}
+
+/* ---- Users tab: reward tracking, UPI, kitne din hue, installed hai ya nahi ---- */
+
+async function loadUsers() {
+  const users = await api('/api/admin/overview');
+  const rows = document.getElementById('rowsUsers');
+  rows.innerHTML = '';
+  if (!users.length) {
+    rows.innerHTML = '<tr><td colspan="8">Abhi tak koi registration nahi hua.</td></tr>';
+    return;
+  }
+  for (const u of users) {
+    const regDate = new Date(u.registeredAt).toLocaleDateString('en-IN');
+    // "App installed hai" ka matlab: kabhi na kabhi push token register hua (installed tha),
+    // "Online" dot batata hai ki ABHI tunnel se connected hai ya nahi.
+    const installedBadge = u.pushRegistered
+      ? `<span class="dot ${u.online ? 'on' : 'off'}"></span>${u.online ? 'Haan (Online)' : 'Haan (Offline)'}`
+      : 'Nahi / Pata nahi';
+
+    let rewardCell;
+    if (u.rewardClaimed) rewardCell = '<span class="claimed">Paid</span>';
+    else if (u.rewardReady) rewardCell = '<span class="ready">Ready - ₹40 due</span>';
+    else rewardCell = `${u.daysCompleted} / 30 din`;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${u.email}</td>
+      <td>${u.androidId}</td>
+      <td>${regDate}</td>
+      <td>${u.daysCompleted}</td>
+      <td>${installedBadge}</td>
+      <td>${u.upiId || '-'}</td>
+      <td>${rewardCell}</td>
+      <td>
+        <button ${u.rewardReady ? '' : 'disabled'} onclick="markPaid('${u.uuid}')">Mark Paid</button>
+      </td>`;
+    rows.appendChild(tr);
+  }
+}
+
+async function markPaid(uuid) {
+  if (!confirm('Confirm karo: UPI par ₹40 bhej diya hai?')) return;
+  try {
+    await api('/api/admin/mark-paid', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uuid }),
+    });
+    loadUsers();
+  } catch (e) {
+    alert('Fail: ' + e.message);
+  }
+}
+
+if (adminPassword) {
+  document.getElementById('pw').value = adminPassword;
+  login();
+}
+</script>
+</body>
+</html>
